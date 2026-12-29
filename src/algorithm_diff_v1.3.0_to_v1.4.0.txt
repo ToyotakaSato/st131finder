@@ -1,0 +1,294 @@
+--- st131finder-v1.3.0.html (algorithm region)
++++ st131finder-v1.4.0.html (algorithm region)
+@@ -59,25 +59,38 @@
+   });
+ }
+ 
+-/* 5'-anchored seed search in primer orientation */
++/* Seed search with a pigeonhole guarantee.
++
++   The primer is divided into MAXMM+1 disjoint, contiguous windows. A template
++   site that satisfies the band-calling rule carries at most MAXMM mismatches,
++   so at least one window must be free of them and the site is always proposed
++   as a candidate. Earlier releases took three 11-nt seeds from the 5' end only;
++   a mismatch inside their shared region suppressed the candidate even when the
++   mismatch and 3'-terminal requirements were met. */
+ function findSites(primer,text){
+-  const n=primer.length,res=new Map();
+-  for(let off=0;off<3;off++){
+-    if(off+11>n)break;
+-    const seed=primer.substr(off,11);
++  const n=primer.length,res=new Map(),seen=new Set();
++  const k=MAXMM+1,wins=[];
++  for(let w=0;w<k;w++){
++    const a=Math.floor(w*n/k),b=Math.floor((w+1)*n/k);
++    if(b>a)wins.push([a,b-a]);
++  }
++  for(const [off,L] of wins){
++    const seed=primer.substr(off,L);
+     let i=text.indexOf(seed);
+     while(i!==-1){
+       const st=i-off;
+-      if(st>=0&&st+n<=text.length){
+-        const sub=text.substr(st,n);
++      if(st>=0&&st+n<=text.length&&!seen.has(st)){
++        seen.add(st);
++        /* compared in place; the matched template string is materialised only
++           for a site that passes, which keeps the wider seed search cheap */
+         const mm=[];let bad=false;
+-        for(let k=0;k<n;k++) if(sub.charCodeAt(k)!==primer.charCodeAt(k)){
+-          const d=n-1-k;
++        for(let q=0;q<n;q++) if(text.charCodeAt(st+q)!==primer.charCodeAt(q)){
++          const d=n-1-q;
+           if(d===0){bad=true;break;}
+           mm.push(d);
+           if(mm.length>MAXMM){bad=true;break;}
+         }
+-        if(!bad&&!res.has(st))res.set(st,{pos:st,mm,gseq:sub});
++        if(!bad)res.set(st,{pos:st,mm,gseq:text.substr(st,n)});
+       }
+       i=text.indexOf(seed,i+1);
+     }
+@@ -85,10 +98,18 @@
+   return [...res.values()];
+ }
+ function pcr(assay,contigs){
++  /* A negative result carries evidence of its own: whether either primer site
++     was seen at all, and whether both were seen on one contig. A negative
++     amplicon can then be told apart from a target region that is simply not
++     represented in a draft assembly. */
++  let fSeen=false,rSeen=false,paired=false;
+   for(const c of contigs){
+     const L=c.seq.length;
+     const Fp=findSites(assay.F,c.seq),Rm=findSites(assay.R,c.rcs);
+     const Fm=findSites(assay.F,c.rcs),Rp=findSites(assay.R,c.seq);
++    if(Fp.length||Fm.length)fSeen=true;
++    if(Rm.length||Rp.length)rSeen=true;
++    if((Fp.length&&Rm.length)||(Fm.length&&Rp.length))paired=true;
+     for(const [fs,rs] of [[Fp,Rm],[Fm,Rp]]){
+       for(const f of fs) for(const q of rs){
+         const len=(L-q.pos)-f.pos;
+@@ -97,7 +118,7 @@
+       }
+     }
+   }
+-  return {pos:false};
++  return {pos:false,ev:{F:fSeen,R:rSeen,paired}};
+ }
+ 
+ /* ============================ MLST ============================ */
+@@ -180,6 +201,28 @@
+   return res;
+ }
+ 
++/* Interpretation of the QRDR genotype, kept separate from the observed residues.
++   Returns nmut=null when either locus could not be read, so that missing
++   sequence is never reported as a susceptible genotype. */
++function qrdrInterp(q){
++  const miss=[];
++  if(!q.gyrA)miss.push("gyrA");
++  if(!q.parC)miss.push("parC");
++  if(miss.length)return {nmut:null,level:"indeterminate",
++    text:`indeterminate \u2014 ${miss.join(" and ")} not recovered from this assembly`,
++    html:`<b>indeterminate</b> \u2014 ${miss.join(" and ")} not recovered from this assembly`};
++  const n=(q.gyrA.c83!=="S")+(q.gyrA.c87!=="D")+(q.parC.c80!=="S")+(q.parC.c84!=="E");
++  if(n>=3)return {nmut:n,level:"resistant",
++    text:"genotype associated with fluoroquinolone resistance",
++    html:"<b>genotype associated with fluoroquinolone resistance</b>"};
++  if(n>0)return {nmut:n,level:"reduced",
++    text:"genotype associated with reduced fluoroquinolone susceptibility",
++    html:"genotype associated with reduced fluoroquinolone susceptibility"};
++  return {nmut:0,level:"wild type",
++    text:"no QRDR substitution detected at the four positions examined",
++    html:"no QRDR substitution detected at the four positions examined"};
++}
++
+ /* ============================ AMR (Bloom filter prefilter + exact verify) ============================ */
+ const K=25,STEP=6,P4=Math.pow(4,K-1);
+ const BITS=1<<26;                       /* 64 Mbit = 8 MB */
+@@ -237,29 +280,33 @@
+     if(an<0)continue;
+     const probe=seq.substr(an,PL);
+     for(const c of contigs){
+-      for(const t of [c.seq,c.rcs]){
++      const CL=c.seq.length;
++      for(const [t,strand] of [[c.seq,"+"],[c.rcs,"-"]]){
+         let p=t.indexOf(probe);
+         while(p!==-1){
+           const st=p-an;
+           if(st>=0&&st+seq.length<=t.length){
+-            const sub=t.substr(st,seq.length);
+-            let m=0;for(let k=0;k<seq.length;k++)if(sub.charCodeAt(k)===seq.charCodeAt(k))m++;
++            let m=0;for(let k=0;k<seq.length;k++)if(t.charCodeAt(st+k)===seq.charCodeAt(k))m++;
+             const id=m/seq.length;
+-            if(!best||id>best.id)best={id};
++            if(!best||id>best.id){
++              /* report coordinates on the forward strand of the contig, so that
++                 two reference alleles recovered from one locus are recognisable
++                 as the same locus whichever strand each was found on */
++              const fs=(strand==="+")?st:CL-(st+seq.length);
++              best={id,contig:c.name,start:fs+1,end:fs+seq.length,strand,len:seq.length};
++            }
+             if(best.id===1)return best;
+           }
+           p=t.indexOf(probe,p+1);
+         }
+       }
+     }
+-    /* once a full-length alignment above the reporting threshold is found,
+-       further anchors would only re-discover the same locus */
+     if(best&&best.id>=GOOD)return best;
+   }
+   return best;
+ }
+ let AMR_RC=null;
+-const famOf=g=>/^bla/.test(g)?g.replace(/_[0-9]+$/,"").replace(/-[0-9]+[a-z]?$/,""):g.replace(/_[0-9]+$/,"");
++const famOf=g=>/^bla/i.test(g)?g.replace(/_[0-9]+$/,"").replace(/-[0-9]+[A-Za-z]?$/,""):g.replace(/_[0-9]+$/,"");
+ function amrScan(db,contigs,bits){
+   if(!AMR_RC)AMR_RC=db.amr.map(g=>rc(g[2]));
+   let cands=[];
+@@ -269,19 +316,40 @@
+   }
+   cands.sort((a,b)=>b.cov-a.cov);
+   const perFam=new Map();
+-  cands=cands.filter(c=>{const f=famOf(db.amr[c.i][0]);const n=perFam.get(f)||0;if(n>=4)return false;perFam.set(f,n+1);return true;});
+-  const out=[];
+-  for(const cd of cands.slice(0,60)){
++  cands=cands.filter(c=>{const f=famOf(db.amr[c.i][0]);const n=perFam.get(f)||0;if(n>=8)return false;perFam.set(f,n+1);return true;});
++  const hits=[];
++  for(const cd of cands.slice(0,120)){
+     const g=db.amr[cd.i];
+     const v=verifyGene(g[2],contigs,25,4,0.95);
+-    if(v&&v.id>=0.95)out.push({gene:g[0],drug:g[1],id:v.id,cov:cd.cov,len:g[2].length});
+-  }
+-  const best=new Map();
+-  for(const v of out){
+-    const f=famOf(v.gene),cur=best.get(f);
+-    if(!cur||v.id>cur.id)best.set(f,v);
+-  }
+-  return [...best.values()].sort((a,b)=>b.id-a.id||a.gene.localeCompare(b.gene));
++    if(v&&v.id>=0.95)hits.push({gene:g[0],drug:g[1],id:v.id,bloom:cd.cov,
++                                contig:v.contig,start:v.start,end:v.end,strand:v.strand,len:v.len});
++  }
++  /* Collapse to one call per genomic locus.
++
++     Several reference alleles of the same gene, and in some families several
++     differently named genes (blaCMY, blaLAT and blaBIL, for example), align to
++     a single segment of the assembly. Earlier releases grouped by gene name, so
++     those alternatives were reported as separate findings and inflated the gene
++     count. Hits are therefore grouped by overlapping coordinates on one contig
++     and the best-matching allele is reported, with the remaining labels listed
++     as alternatives at the same locus. */
++  hits.sort((a,b)=>b.id-a.id||b.len-a.len||a.gene.localeCompare(b.gene));
++  const loci=[];
++  for(const h of hits){
++    let placed=false;
++    for(const L of loci){
++      if(L.contig!==h.contig)continue;
++      const ov=Math.min(L.end,h.end)-Math.max(L.start,h.start)+1;
++      if(ov>0&&ov>=0.5*Math.min(L.end-L.start+1,h.end-h.start+1)){
++        L.alts.push({gene:h.gene,id:h.id});
++        L.start=Math.min(L.start,h.start);L.end=Math.max(L.end,h.end);
++        placed=true;break;
++      }
++    }
++    if(!placed)loci.push({gene:h.gene,drug:h.drug,id:h.id,bloom:h.bloom,contig:h.contig,
++                          start:h.start,end:h.end,strand:h.strand,len:h.len,alts:[]});
++  }
++  return loci.sort((a,b)=>b.id-a.id||a.gene.localeCompare(b.gene));
+ }
+ 
+ /* ============================ clade logic (Table 2) ============================ */
+@@ -292,9 +360,22 @@
+    informative when the clade B marker nupC amplified from the same assembly; otherwise
+    the plsB locus may simply be missing from a fragmented draft. */
+ function bsub(p){
++  /* B1 rests on a positive amplicon and is reported. B0 would rest on a
++     negative plsB result, and recovery of nupC - a different locus - does not
++     show that the plsB target region is intact in the assembly, so a negative
++     plsB cannot be distinguished from missing sequence. No genome with a
++     published B0 assignment was available to calibrate that branch. Rather
++     than assert a subclade from an uninformative negative, the subdivision is
++     left open and the evidence is stated. */
+   if(p.plsB.pos) return {sub:"B1",note:null};
+-  if(p.nupC.pos) return {sub:"B0",note:null};
+-  return {sub:null,note:"Clade B, but neither the plsB nor the nupC amplicon was recovered, so B0 and B1 cannot be separated in this assembly."};
++  const ev=p.plsB.ev||{};
++  const seen=ev.paired?"both plsB primer sites were found on one contig":
++             (ev.F||ev.R)?"only one plsB primer site was found":
++             "neither plsB primer site was found";
++  const base=`Clade B. The plsB amplicon was not recovered (${seen}). `;
++  if(p.nupC.pos)
++    return {sub:null,note:base+"The nupC amplicon was recovered, but it marks a different locus and does not establish that the plsB target region is represented here, so B0 and B1 are not separated."};
++  return {sub:null,note:base+"The nupC amplicon was not recovered either, so B0 and B1 are not separated."};
+ }
+ /* An isolate is accepted as ST131 when the region 19 amplicon is recovered OR when
+    in silico MLST returns an exact ST131 profile at all seven loci. Before v1.2.0 a
+@@ -569,14 +650,23 @@
+     h+=`<div class="kv"><span>ParC 80</span><span class="mono ${m80?"mut":"wt"}">${m80?`S80${q.parC.c80}`:"S (wild type)"}</span></div>`;
+     h+=`<div class="kv"><span>ParC 84</span><span class="mono ${m84?"mut":"wt"}">${m84?`E84${q.parC.c84}`:"E (wild type)"}</span></div>`;
+   } else h+=`<div class="kv"><span>ParC</span><span class="mono">not found</span></div>`;
+-  const nmut=(q.gyrA?((q.gyrA.c83!=="S")+(q.gyrA.c87!=="D")):0)+(q.parC?((q.parC.c80!=="S")+(q.parC.c84!=="E")):0);
+-  h+=`<div class="kv"><span>Predicted phenotype</span><span>${nmut>=3?"<b>fluoroquinolone resistant</b>":(nmut>0?"reduced susceptibility":"susceptible")}</span></div>`;
++  /* A locus that was not recovered contributes no information, not zero
++     substitutions. Earlier releases scored a missing locus as wild type, so an
++     assembly in which neither locus could be read was labelled susceptible. */
++  const qi=qrdrInterp(q);
++  h+=`<div class="kv"><span>QRDR substitutions observed</span><span class="mono">${qi.nmut===null?"indeterminate":qi.nmut+" of 4"}</span></div>`;
++  h+=`<div class="kv"><span>Genotype inference</span><span>${qi.html}</span></div>`;
+   h+=`</div>`;
+ 
+   h+=`<div class="panel"><h4>Acquired resistance genes</h4>`;
+   if(res.amr.length===0)h+=`<div class="kv"><span>none detected</span><span></span></div>`;
+-  else for(const a of res.amr.slice(0,14))
+-    h+=`<div class="kv"><span class="mono">${esc(a.gene.replace(/_[0-9]+$/,""))}</span><span class="mono">${(a.id*100).toFixed(2)}%</span></div>`;
++  else for(const a of res.amr.slice(0,20)){
++    const alt=a.alts&&a.alts.length
++      ? `<em style="font-style:normal;color:var(--muted)"> &middot; same locus: ${esc(a.alts.map(x=>x.gene.replace(/_[0-9]+$/,"")).join(", "))}</em>` : "";
++    h+=`<div class="kv"><span class="mono">${esc(a.gene.replace(/_[0-9]+$/,""))}${alt}</span>`+
++       `<span class="mono">${(a.id*100).toFixed(2)}% &middot; ${esc(a.contig)}:${a.start}-${a.end}(${a.strand}) &middot; ${a.len} bp</span></div>`;
++  }
++  h+=`<div style="margin-top:8px;font-size:12px;color:var(--muted)">One call per genomic locus. Identity is over the full length of the reference allele; alternatives listed after a call are other reference alleles that align to the same segment.</div>`;
+   const esbl=res.amr.filter(a=>/^blaCTX-M/.test(a.gene)&&a.id>=0.999).map(a=>a.gene.replace(/_[0-9]+$/,""));
+   if(esbl.length){
+     const extra=/CTX-M-27$/.test(esbl[0])?" This is the ESBL associated with C1-M27.":(/CTX-M-15$/.test(esbl[0])?" This is the ESBL associated with C2.":"");
+@@ -684,15 +774,27 @@
+ drop.addEventListener("drop",e=>{const f=[...e.dataTransfer.files];if(f.length)run(f);});
+ 
+ function buildCSV(){
+-  const cols=["run","file","tool_version","clade_Matsumura2017","subclade_B0_B1","Price2013","Petty2014","BenZakour2016","Stoesser2016","fimH","O","H","ST","adk","fumC","gyrB","icd","mdh","purA","recA","gyrA83","gyrA87","parC80","parC84","AMR"]
++  const cols=["run","file","tool_version","algorithm_sha256","database_sha256",
++    "clade_Matsumura2017","subclade_B0_B1","Price2013","Petty2014","BenZakour2016","Stoesser2016",
++    "fimH","fimH_group","O","H","ST","adk","fumC","gyrB","icd","mdh","purA","recA",
++    "gyrA83","gyrA87","parC80","parC84","QRDR_substitutions","QRDR_interpretation",
++    "AMR_genes","AMR_detail","warnings"]
+     .concat(ALLASSAYS().map(a=>a.k+"_bp"));
+   const rows=[cols.join(",")];
+   RESULTS.forEach((r,i)=>{
+     const q=r.qrdr,a=r.mlst.alleles,se=r.sero||{};
+     const L=r.lin||{rows:[]};const g=n=>{const x=L.rows.find(z=>z.tag.indexOf(n)===0);return x?x.val:"";};
+-    const v=[i+1,r.file,VERSION.v,r.call.clade,r.call.sub||"",g("Price"),g("Petty"),g("Ben Zakour"),g("Stoesser"),L.fimH||"",se.O||"",se.H||"",r.mlst.st||"",a.adk||"",a.fumC||"",a.gyrB||"",a.icd||"",a.mdh||"",a.purA||"",a.recA||"",
++    const qi=qrdrInterp(q);
++    const notes=(L.rows||[]).map(z=>z.note).filter(Boolean);
++    const v=[i+1,r.file,VERSION.v,VERSION.algo,VERSION.db,
++      r.call.clade,r.call.sub||"",g("Price"),g("Petty"),g("Ben Zakour"),g("Stoesser"),
++      L.fimH||"",L.fimHgroup||"",se.O||"",se.H||"",r.mlst.st||"",
++      a.adk||"",a.fumC||"",a.gyrB||"",a.icd||"",a.mdh||"",a.purA||"",a.recA||"",
+       q.gyrA?q.gyrA.c83:"",q.gyrA?q.gyrA.c87:"",q.parC?q.parC.c80:"",q.parC?q.parC.c84:"",
+-      r.amr.map(x=>x.gene.replace(/_[0-9]+$/,"")).join(" ")]
++      qi.nmut===null?"indeterminate":qi.nmut, qi.text,
++      r.amr.map(x=>x.gene.replace(/_[0-9]+$/,"")).join(" "),
++      r.amr.map(x=>`${x.gene.replace(/_[0-9]+$/,"")}:${(x.id*100).toFixed(2)}%:${x.contig}:${x.start}-${x.end}${x.strand}${x.alts.length?":alt="+x.alts.map(y=>y.gene.replace(/_[0-9]+$/,"")).join("|"):""}`).join(" ; "),
++      notes.join(" ; ")]
+       .concat(ALLASSAYS().map(x=>r.pcr[x.k].pos?r.pcr[x.k].len:""));
+     rows.push(v.map(x=>/[",\n]/.test(String(x))?'"'+String(x).replace(/"/g,'""')+'"':x).join(","));
+   });
+@@ -746,7 +848,7 @@
+   showExport(label,name,type,text);
+ }
+ document.getElementById("csv").onclick=()=>download("CSV","st131finder_results.csv","text/csv;charset=utf-8",buildCSV());
+-document.getElementById("json").onclick=()=>download("JSON","st131finder_results.json","application/json",JSON.stringify({tool:"ST131Finder",version:VERSION,generated:new Date().toISOString(),results:RESULTS},null,2));
++document.getElementById("json").onclick=()=>download("JSON","st131finder_results.json","application/json",JSON.stringify({tool:"ST131Finder",version:VERSION,digests:{algorithm:VERSION.algo,database:VERSION.db},generated:new Date().toISOString(),results:RESULTS.map(r=>({...r,qrdr_interpretation:qrdrInterp(r.qrdr)}))},null,2));
+ document.getElementById("showtext").onclick=()=>showExport("CSV","st131finder_results.csv","text/csv;charset=utf-8",buildCSV());
+ document.getElementById("expclose").onclick=()=>document.getElementById("exp").classList.remove("on");
+ document.getElementById("expcopy").onclick=async e=>{

@@ -1,24 +1,41 @@
-ST131Finder 1.3.0
+ST131Finder 1.4.0
 
 Current release
-  97114e1c8e6b9b7106a8f9699125ea0bcbf93e073f3e2f2478953a57b3a52ab0  st131finder-v1.3.0.html
-  c775cb3c1f9b275e5b89bd4d8bc5c2d883decb84cd9af4ce34c9e6b8fa5cf76d  algorithm source (script from the assay-definition marker to </script>)
-  89e9166a635090c044669978cc47568d73595e044e403542b7ceb9a6f3f2479a  db.json (uncompressed reference database)
+  a0b55ebc3b6f7bb382ec429c19c9c50a65ca30d01fc54faaf451ec643bcdc6c1  st131finder-v1.4.0.html
+  8a5f90054d040866c2d7226ea726ea48b77f899545fddb875813c00b512f7999  algorithm source region
+  89e9166a635090c044669978cc47568d73595e044e403542b7ceb9a6f3f2479a  src/db.json
+  24a95733df354b399baf9b5bc291dc0488713abbf01e8ceb294a128b204b17e5  src/db.json.gz
 
-Validated build (version 1.0.0 — the build that generated the performance values in the paper)
-  434d2d1cb0941db6130aefe2da6f8cbf5cbabcad979c27a49955056dfe3da41f  st131finder-v1.0.0.html
-  b2c66eaded52ebe38896961dd2cce4d26ec32e1312e02c49efebb3e78e41f1c7  algorithm source
-  89e9166a635090c044669978cc47568d73595e044e403542b7ceb9a6f3f2479a  db.json (unchanged)
+Previously distributed release (version 1.3.0)
+  97114e1c8e6b9b7106a8f9699125ea0bcbf93e073f3e2f2478953a57b3a52ab0  st131finder-v1.3.0.html
+  c775cb3c1f9b275e5b89bd4d8bc5c2d883decb84cd9af4ce34c9e6b8fa5cf76d  algorithm source region
+
+Validated build (version 1.0.0 - generated the performance values in the paper)
+  434d2d1cb0941db6130aefe2da6f8cbf5cbabcad979c27a49955056dfe3da41f  st131finder-v1.0.0.html (original file, not recovered)
+  b2c66eaded52ebe38896961dd2cce4d26ec32e1312e02c49efebb3e78e41f1c7  src/algorithm_region_v1.0.0.js  [VERIFIED]
+  a7ea2a55e2351348434c01eca6d8dc10cece898fdc1aedce86739bbdbf1bfc71  releases/st131finder-v1.0.0-reconstructed.html
+
+  The original v1.0.0 release file was lost. Its algorithm region - the code that determines
+  every typing result - was recovered by reverse-applying the archived v1.0.0-to-v1.3.0 diff
+  (src/algorithm_diff_v1.0.0_to_v1.3.0.txt) to the v1.3.0 algorithm region, and its SHA-256
+  reproduces the digest published with the evaluation exactly. The reconstruction above embeds
+  that recovered algorithm in the v1.3.0 page shell and is runnable; it carries 19 assays and
+  reproduces the v1.0.0 acceptance behaviour. Its file digest necessarily differs from the
+  original, because the v1.0.0 page shell (outside the hashed algorithm region) is not
+  recoverable.
 
 Intermediate build (version 1.2.0)
   526aeeaa575dec03273d0e9bb93c903503db9c4960e63e072094ee666f9c2dbd  st131finder-v1.2.0.html
-  bb374d45b40b431c31c9ca78ff8292d568eb63da2f971422d131467bf2468a18  algorithm source
-  89e9166a635090c044669978cc47568d73595e044e403542b7ceb9a6f3f2479a  db.json (unchanged)
+  bb374d45b40b431c31c9ca78ff8292d568eb63da2f971422d131467bf2468a18  algorithm source region
 
-The reference database is identical across all versions.
-index.html is a byte-identical copy of st131finder-v1.3.0.html and therefore carries the
-same digest as the current release.
+The reference database is identical in every release.
+index.html is a byte-identical copy of st131finder-v1.4.0.html.
 
-Verify the release file with:  shasum -a 256 st131finder-v1.3.0.html
-The algorithm and database hashes are also printed at the foot of the page itself,
-so any result can be traced to the exact build that produced it.
+Verify:   shasum -a 256 st131finder-v1.4.0.html
+Rebuild:  cd src && python3 build_release.py --check ../st131finder-v1.4.0.html
+Test:     node tests/verify_corrections.mjs
+
+From version 1.4.0 the compressed reference database is committed as src/db.json.gz and embedded
+verbatim, so the build no longer depends on the zlib implementation of the build host. A rebuild
+of version 1.3.0 on a host linking zlib-ng produced a file 4,828 bytes larger than the released
+one; that failure mode is now excluded.

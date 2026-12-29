@@ -6,11 +6,13 @@ abstract: >-
   PCR without relying on the ybbW marker, reports every isolate under all five
   published ST131 nomenclatures, and returns MLST, fimH, O:H serotype, QRDR
   genotype and acquired resistance genes in the same pass. All computation runs
-  in the browser; sequence data never leaves the operator's machine.
+  in the browser; sequence data never leaves the operator's machine. Version 1.4.0
+  corrects three implementation defects found by independent testing and withdraws
+  the B0 subdivision, which rested on an uninformative negative result.
 type: software
 license: MIT
-version: 1.3.0
-date-released: "2026-09-16"
+version: 1.4.0
+date-released: "2026-12-29"
 repository-code: "https://github.com/ToyotakaSato/st131finder"
 url: "https://toyotakasato.github.io/st131finder/"
 doi: "10.5281/zenodo.22780646"
@@ -30,9 +32,7 @@ authors:
 preferred-citation:
   type: article
   title: >-
-    ST131Finder: a single-pass browser-based tool for simultaneous sequence typing,
-    ST131 clade assignment, fimH typing, serotyping, QRDR genotyping, and acquired
-    antimicrobial resistance gene detection in Escherichia coli
+    ST131Finder: single-pass clade typing of Escherichia coli ST131 in a web browser
   authors:
     - family-names: Sato
       given-names: Toyotaka
@@ -47,4 +47,4 @@ preferred-citation:
     - family-names: Horiuchi
       given-names: Motohiro
   year: 2026
-  journal: "Microbiology Spectrum"
+  notes: "Manuscript submitted for publication."

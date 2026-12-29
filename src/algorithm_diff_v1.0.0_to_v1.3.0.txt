@@ -1,0 +1,141 @@
+--- ST131Finder v1.0.0 (algorithm region, the evaluated build)
++++ ST131Finder v1.3.0 (algorithm region, current release)
+@@ -26,3 +26,5 @@
+  {k:"fliCH4", name:"fliC H4",                F:"GGCGAAACTGACGGCTGCTG",    R:"ACCAACAGTTACCGCCGC",       size:199},
+- {k:"fliCH5", name:"fliC H5",                F:"CGTTCAAGCGACGACCGGG",     R:"ATGTTACATATCCCGCAGCCGA",   size:614}
++ {k:"fliCH5", name:"fliC H5",                F:"CGTTCAAGCGACGACCGGG",     R:"ATGTTACATATCCCGCAGCCGA",   size:614},
++ {k:"plsB",   name:"Clade B1 marker (plsB)", F:"AGAATTCCGGCGCGTTG",       R:"CGCGAGCAGTTAACCG",         size:619},
++ {k:"nupC",   name:"Clade B marker (nupC)",  F:"TCCCGCAATCGTATGTACACC",   R:"ATCCATCATCGCAACGAAC",      size:500}
+ ];
+@@ -31,3 +33,3 @@
+ 
+-const CLADECOL={"A":"--cA","B":"--cB","C1-M27":"--cM27","C1-nM27":"--cnM27","C2":"--cC2",
++const CLADECOL={"A":"--cA","B":"--cB","B0":"--cB","B1":"--cB","C1-M27":"--cM27","C1-nM27":"--cnM27","C2":"--cC2",
+  "C0/C3":"--cCo","Unclassified":"--cCo","non-ST131":"--cNone"};
+@@ -285,6 +287,22 @@
+ /* ============================ clade logic (Table 2) ============================ */
+-function callClade(p){
++/* Clade B is divisible. Ben Zakour et al. placed B0 in the intermediate population
++   between clades B and C, and resolved the remainder of clade B into subclades B1-B5.
++   Johnson et al. separate B0 from the rest with a plsB assay: plsB is present in
++   non-B0 clade B, which they report as B1, and absent in B0. A negative plsB is only
++   informative when the clade B marker nupC amplified from the same assembly; otherwise
++   the plsB locus may simply be missing from a fragmented draft. */
++function bsub(p){
++  if(p.plsB.pos) return {sub:"B1",note:null};
++  if(p.nupC.pos) return {sub:"B0",note:null};
++  return {sub:null,note:"Clade B, but neither the plsB nor the nupC amplicon was recovered, so B0 and B1 cannot be separated in this assembly."};
++}
++/* An isolate is accepted as ST131 when the region 19 amplicon is recovered OR when
++   in silico MLST returns an exact ST131 profile at all seven loci. Before v1.2.0 a
++   negative region 19 result overrode the MLST evidence at this point, which
++   misreported fragmented ST131 assemblies as non-ST131. */
++function callClade(p,st){
+   const A=p.A.pos,ST=p.ST.pos,B=p.B.pos,C1=p.C1.pos,M27=p.M27.pos,C2=p.C2.pos,C=p.C.pos,AER=p.aer.pos;
++  const mlstST131 = st==="131";
+   const notes=[];
+-  if(!ST){
++  if(!ST&&!mlstST131){
+     if(A||B||C1||M27||C2||C)notes.push("The ST131-specific band is negative although clade-specific bands were detected. The assembly may be fragmented across the region 19 locus, or a non-ST131 lineage may be cross-reacting.");
+@@ -292,4 +310,11 @@
+   }
++  if(!ST&&mlstST131)notes.push("The region 19 amplicon was not recovered, but in silico MLST returns an exact ST131 profile at all seven loci, so the isolate is treated as ST131. The region 19 locus is probably split across a contig boundary.");
+   if(A) return {clade:"A",notes:B||C?["Clade A was called alongside bands from another clade. Check the assembly for a mixed culture or contamination."]:[]};
+-  if(B) return {clade:"B",notes:C?["Clade B and clade C are both positive, which the assay does not expect. Check the assembly for a mixed culture."]:[]};
++  if(B){
++    const bs=bsub(p), bn=[];
++    if(C)bn.push("Clade B and clade C are both positive, which the assay does not expect. Check the assembly for a mixed culture.");
++    if(bs.note)bn.push(bs.note);
++    if(bs.sub==="B0")bn.push("plsB is negative while nupC amplified, which places the isolate at B0 — the position Ben Zakour et al. described as intermediate between clades B and C. Confirm by core-genome phylogeny if the distinction matters.");
++    return {clade:"B",sub:bs.sub,notes:bn};
++  }
+   if(C||C1||C2||M27){
+@@ -333,10 +358,22 @@
+ 
++  /* The Price label is derived from the clade, not from a marker. Stoesser et al.
++     state that C1 and C2 correspond to H30R and H30Rx, so reading the label off the
++     clade keeps the five frameworks internally consistent and stops an amplicon lost
++     to assembly fragmentation from propagating into the nomenclature. ybbW and fimH30
++     are reported as corroborating evidence and are noted when they disagree.
++     Only where no clade could be assigned does the label fall back to the markers. */
+   let price,priceNote;
+   if(cl.clade==="non-ST131"){ price="n/a"; priceNote="Not ST131."; }
+-  else if(!p.fimH30.pos){
+-    price=fimH?`non-H30 (${fimH})`:"non-H30";
+-    priceNote="Outside the H30 lineage that Price et al. defined.";
+-  } else if(p.ybbW.pos){ price="H30Rx"; priceNote="H30 with the ybbW SNP — the blaCTX-M-15-associated sublineage."; }
+-  else if(fqr){ price="H30R"; priceNote="Fluoroquinolone-resistant H30, ybbW SNP absent."; }
+-  else { price="H30"; priceNote="H30 without the full QRDR quartet."; }
++  else if(cl.clade==="C2"){
++    price="H30Rx";
++    priceNote=p.ybbW.pos?"Clade C2, which Stoesser et al. equate with H30Rx; the ybbW SNP corroborates it."
++                        :"Clade C2, which Stoesser et al. equate with H30Rx. The ybbW SNP is absent, so a ybbW-based assay would not have recognised this isolate as H30Rx.";
++  }
++  else if(cl.clade==="C1-M27"||cl.clade==="C1-nM27"){ price="H30R"; priceNote="Clade C1, which Stoesser et al. equate with H30R."; }
++  else if(cl.clade==="C0/C3"){ price=fqr?"H30R":"H30"; priceNote=fqr?"Ancestral clade C carrying the full QRDR quartet.":"Ancestral clade C without the full QRDR quartet."; }
++  else if(cl.clade==="Unclassified"){
++    price=p.fimH30.pos?(fqr?"H30R":"H30"):(fimH?`non-H30 (${fimH})`:"non-H30");
++    priceNote="No clade could be assigned, so this label rests on the fimH and QRDR markers alone.";
++  }
++  else { price=fimH?`non-H30 (${fimH})`:"non-H30"; priceNote="Clade "+cl.clade+", outside the H30 lineage that Price et al. defined."; }
+ 
+@@ -351,3 +388,7 @@
+   else if(cl.clade==="A"){ zakour="Clade A"; zakourNote="Not subdivided in this study."; }
+-  else if(cl.clade==="B"){ zakour="Clade B"; zakourNote="Clade B was split into B0 and the rest; this assay does not separate them."; }
++  else if(cl.clade==="B"){
++    if(cl.sub==="B0"){ zakour="B0"; zakourNote="B0 — placed in this study in the intermediate population between clades B and C, together with C0."; }
++    else if(cl.sub==="B1"){ zakour="B1 (non-B0 clade B)"; zakourNote="plsB-positive, so not B0. Reported as B1 following Johnson et al.; note that this study resolved clade B proper into five subclades, B1 to B5, which the assay cannot separate."; }
++    else { zakour="Clade B"; zakourNote="Clade B was split into B0 and subclades B1 to B5; neither plsB nor nupC amplified here, so the position within clade B is undetermined."; }
++  }
+   else if(cl.clade==="C0/C3"){ zakour="C0"; zakourNote="The ancestor of C1 and C2. With B0 it forms the intermediate clade between B and C."; }
+@@ -371,4 +412,4 @@
+     notes.push(`fimH30 is positive but the clade assay calls ${cl.clade}. Alternative fimH alleles do occur, so a clade call should not be inferred from fimH alone.`);
+-  if(isC&&!p.fimH30.pos&&hits.length)
+-    notes.push(`Clade C isolates normally carry fimH30, but this one types as ${fimH}. Worth confirming by fimH sequencing.`);
++  if(isC&&!p.fimH30.pos)
++    notes.push(hits.length?`Clade C isolates normally carry fimH30, but this one types as ${fimH}. Worth confirming by fimH sequencing.`:"Clade C isolates normally carry fimH30, but no fimH amplicon was recovered from this assembly. The Price label is taken from the clade, not from fimH.");
+   if(p.ybbW.pos&&!p.C2.pos)
+@@ -466,3 +507,3 @@
+   const p=res.pcr,cl=res.call,se=res.sero;
+-  const col=`var(${CLADECOL[cl.clade]||"--cNone"})`;
++  const col=`var(${CLADECOL[cl.sub||cl.clade]||"--cNone"})`;
+   const sero=(se.O||se.H)?`${se.O||"O?"}:${se.H||"H?"}`:null;
+@@ -472,3 +513,3 @@
+   h+=`<div class="fname"><span class="no">${String(idx).padStart(2,"0")}</span><span class="mono">${esc(res.file)}</span></div>`;
+-  h+=`<div class="verdict"><span class="v" style="color:${col}">${esc(cl.clade)}</span>`;
++  h+=`<div class="verdict"><span class="v" style="color:${col}">${esc(cl.sub||cl.clade)}</span>`;
+   if(tags)h+=`<span class="sero mono">${esc(tags)}</span>`;
+@@ -560,3 +601,3 @@
+        `<td><a href="#sample-${n}" class="mono" style="color:var(--ink)">${esc(r.file)}</a></td>`+
+-       `<td><span class="cldot" style="background:${col}"></span><b style="color:${col}">${esc(r.call.clade)}</b></td>`+
++       `<td><span class="cldot" style="background:${col}"></span><b style="color:${col}">${esc(r.call.sub||r.call.clade)}</b></td>`+
+        `<td class="mono">${esc((r.lin&&r.lin.fimH)||"—")}</td>`+
+@@ -604,3 +645,3 @@
+   const amr=amrScan(DB,contigs,bits);
+-  const call=callClade(p);
++  const call=callClade(p,ml.st);
+   const lin=lineage(p,q,call);
+@@ -645,3 +686,3 @@
+ function buildCSV(){
+-  const cols=["run","file","tool_version","clade_Matsumura2017","Price2013","Petty2014","BenZakour2016","Stoesser2016","fimH","O","H","ST","adk","fumC","gyrB","icd","mdh","purA","recA","gyrA83","gyrA87","parC80","parC84","AMR"]
++  const cols=["run","file","tool_version","clade_Matsumura2017","subclade_B0_B1","Price2013","Petty2014","BenZakour2016","Stoesser2016","fimH","O","H","ST","adk","fumC","gyrB","icd","mdh","purA","recA","gyrA83","gyrA87","parC80","parC84","AMR"]
+     .concat(ALLASSAYS().map(a=>a.k+"_bp"));
+@@ -651,3 +692,3 @@
+     const L=r.lin||{rows:[]};const g=n=>{const x=L.rows.find(z=>z.tag.indexOf(n)===0);return x?x.val:"";};
+-    const v=[i+1,r.file,VERSION.v,r.call.clade,g("Price"),g("Petty"),g("Ben Zakour"),g("Stoesser"),L.fimH||"",se.O||"",se.H||"",r.mlst.st||"",a.adk||"",a.fumC||"",a.gyrB||"",a.icd||"",a.mdh||"",a.purA||"",a.recA||"",
++    const v=[i+1,r.file,VERSION.v,r.call.clade,r.call.sub||"",g("Price"),g("Petty"),g("Ben Zakour"),g("Stoesser"),L.fimH||"",se.O||"",se.H||"",r.mlst.st||"",a.adk||"",a.fumC||"",a.gyrB||"",a.icd||"",a.mdh||"",a.purA||"",a.recA||"",
+       q.gyrA?q.gyrA.c83:"",q.gyrA?q.gyrA.c87:"",q.parC?q.parC.c80:"",q.parC?q.parC.c84:"",
+@@ -659,3 +700,3 @@
+ }
+-let EXPORT={name:"st131_clade_results.csv",type:"text/csv;charset=utf-8",text:""};
++let EXPORT={name:"st131finder_results.csv",type:"text/csv;charset=utf-8",text:""};
+ let DL=undefined;                                   /* downloads capability, resolved lazily */
+@@ -706,5 +747,5 @@
+ }
+-document.getElementById("csv").onclick=()=>download("CSV","st131_clade_results.csv","text/csv;charset=utf-8",buildCSV());
+-document.getElementById("json").onclick=()=>download("JSON","st131_clade_results.json","application/json",JSON.stringify({tool:"ST131 Clade Typer",version:VERSION,generated:new Date().toISOString(),results:RESULTS},null,2));
+-document.getElementById("showtext").onclick=()=>showExport("CSV","st131_clade_results.csv","text/csv;charset=utf-8",buildCSV());
++document.getElementById("csv").onclick=()=>download("CSV","st131finder_results.csv","text/csv;charset=utf-8",buildCSV());
++document.getElementById("json").onclick=()=>download("JSON","st131finder_results.json","application/json",JSON.stringify({tool:"ST131Finder",version:VERSION,generated:new Date().toISOString(),results:RESULTS},null,2));
++document.getElementById("showtext").onclick=()=>showExport("CSV","st131finder_results.csv","text/csv;charset=utf-8",buildCSV());
+ document.getElementById("expclose").onclick=()=>document.getElementById("exp").classList.remove("on");

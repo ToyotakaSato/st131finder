@@ -41,40 +41,57 @@ C0 from C3, and the result says so.
 
 ## Version and provenance
 
-**v1.3.0, built 2026-08-28.** v1.3.0 derives the Price label (H30 / H30R / H30Rx) from the clade
-rather than from the *ybbW* and *fimH*30 markers, since Stoesser et al. report that C1 and C2
-correspond to H30R and H30Rx; across 333 assemblies this changed the label of five clade C2 isolates
-and altered no other output. v1.2.0 accepts an isolate as ST131 when either the region 19 amplicon or
-in silico MLST supports it, correcting a defect in which a region 19 amplicon lost to assembly
-fragmentation overrode an exact seven-locus ST131 profile; across 333 assemblies this changed the output
-of one isolate and of no other, and specificity on 132 non-ST131 isolates was unchanged. v1.1.0 added the
-*plsB* and *nupC* assays and reports clade B as B0 or B1, a strictly additive change affecting no call
-outside clade B. v1.0.1 renamed the tool from its working name and changed the export file names; the reference database is unchanged and the diff over the hashed algorithm region is four
-lines, all of them export labels. All published validation figures were generated with **v1.0.0**
-(algorithm `b2c66eaded…`, file `434d2d1cb0…`) and were reproduced byte for byte by v1.0.1. The
-algorithm and the reference database are otherwise fixed; any change to either requires a new version.
+**v1.4.0.** This release corrects three implementation defects found by independent testing of
+v1.3.0, and withdraws one inference that rested on an uninformative negative result. Each
+correction has a test in `tests/` that fails on v1.3.0 and passes here.
+
+- **Seed search.** Candidate primer sites were generated from three 11-nt seeds at the 5' end, so
+  a mismatch inside the region those seeds share suppressed a site that the band-calling rule
+  admits. The primer is now split into three disjoint windows, so a site carrying at most the two
+  permitted mismatches always leaves one window intact. Across every non-3' position of every
+  forward primer, 134/134 single-substitution sites are recovered (71/134 before).
+- **Missing QRDR loci.** A locus that could not be read contributed zero substitutions, so an
+  assembly with neither *gyrA* nor *parC* recovered was reported as susceptible. Observed residues
+  and genotype inference are now separate, and the inference returns *indeterminate*.
+- **Resistance genes.** Hits were grouped by gene name, so several reference alleles at one locus
+  were reported as separate genes. One call is now reported per genomic locus, with contig,
+  coordinates, strand, identity and reference length, and other alleles at the same locus listed
+  as alternatives.
+- **Clade B.** B0 rested on a negative *plsB* result together with a positive *nupC* result at a
+  different locus. The B0/B1 subdivision is withheld unless *plsB* is positive, and the result
+  states which *plsB* primer sites were found.
+
+v1.3.0 derived the Price et al. label from the clade rather than from the *ybbW* marker. v1.2.0
+accepts an isolate as ST131 on either the region 19 amplicon or in silico MLST. v1.1.0 added the
+*plsB* and *nupC* assays. v1.0.1 changed only the displayed name and the export labels.
+
+All published validation figures were generated with **v1.0.0**. Its release file was lost, but its
+algorithm region — the code that determines every result — was recovered by reverse-applying the
+archived v1.0.0-to-v1.3.0 diff, and its digest reproduces the published value exactly. It is kept
+as `src/algorithm_region_v1.0.0.js`, with a runnable reconstruction in `releases/`.
 
 | Component | sha256 |
 |---|---|
+| `st131finder-v1.4.0.html` (current) | `a0b55ebc3b6f7bb382ec429c19c9c50a65ca30d01fc54faaf451ec643bcdc6c1` |
+| algorithm source (v1.4.0) | `8a5f90054d040866c2d7226ea726ea48b77f899545fddb875813c00b512f7999` |
+| `src/db.json` reference database | `89e9166a635090c044669978cc47568d73595e044e403542b7ceb9a6f3f2479a` |
 | `st131finder-v1.3.0.html` | `97114e1c8e6b9b7106a8f9699125ea0bcbf93e073f3e2f2478953a57b3a52ab0` |
 | algorithm source (v1.3.0) | `c775cb3c1f9b275e5b89bd4d8bc5c2d883decb84cd9af4ce34c9e6b8fa5cf76d` |
-| `db.json` reference database | `89e9166a635090c044669978cc47568d73595e044e403542b7ceb9a6f3f2479a` |
-| release file (v1.0.0, validated) | `434d2d1cb0941db6130aefe2da6f8cbf5cbabcad979c27a49955056dfe3da41f` |
-| algorithm source (v1.0.0, validated) | `b2c66eaded52ebe38896961dd2cce4d26ec32e1312e02c49efebb3e78e41f1c7` |
+| algorithm source (v1.0.0, validated, recovered) | `b2c66eaded52ebe38896961dd2cce4d26ec32e1312e02c49efebb3e78e41f1c7` |
 
-The version and both component hashes are printed at the foot of the page and written into
-every CSV and JSON export, so any result can be traced to the build that produced it. The
-build is byte-for-byte reproducible: `python3 build_release.py` from the same `app.html` and
-`db.json` reproduces the file hash exactly (gzip timestamps are pinned to zero for this
-reason). Verify a copy with `shasum -a 256 st131finder-v1.3.0.html`.
+The version and both component hashes are printed at the foot of the page and written into every
+CSV and JSON export. A file cannot contain its own hash, so the release digest is published in
+`CHECKSUMS.txt`. The build is byte-for-byte reproducible: `python3 src/build_release.py --check
+st131finder-v1.4.0.html` rebuilds the released file and compares it. From v1.4.0 the compressed
+database is committed as `src/db.json.gz` and embedded verbatim, so the build no longer depends on
+the zlib implementation of the build host.
 
 **Development and validation.** Version 1.0.0 was finalised against 200 whole-genome-sequenced
-isolates from Maeda et al. (*Antimicrob Agents Chemother* 2026;70:e00007-26), which served as
-the **development set** — two corrections were made after inspecting those results (the fimH
-reporting rule and the MLST seed set). Figures obtained on that collection therefore describe
-development performance, not independent validation. An independent validation set, analysed
-without further changes to this frozen build, is required before performance is reported as
-such.
+isolates from Maeda et al. (*Antimicrob Agents Chemother* 2026;70:e00007-26), which served as the
+**development set**. An independent validation set of 133 isolates was analysed without further
+changes to that frozen build. Clade assignment is the only function evaluated against published
+reference assignments; MLST, serotype, QRDR and resistance gene outputs are reported as outputs
+whose completeness, not accuracy, was measured.
 
 ## Reading the results
 
@@ -105,7 +122,7 @@ One file, no server.
 
 **Run the hosted copy** — https://toyotakasato.github.io/st131finder/ — nothing to install.
 
-**Locally / offline** — download `st131finder-v1.3.0.html` and double-click it. The reference
+**Locally / offline** — download `st131finder-v1.4.0.html` and double-click it. The reference
 database is embedded, so no network access is needed.
 
 **Host your own copy on GitHub Pages** — put a byte-identical copy of the release file at the
@@ -119,20 +136,28 @@ Everything needed to rebuild the released file byte for byte is in `src/`.
 
 ```bash
 cd src
-python3 build_release.py --check ../st131finder-v1.3.0.html
+python3 build_release.py --check ../st131finder-v1.4.0.html
 ```
 
 ```
-release file  97114e1c8e6b9b7106a8f9699125ea0bcbf93e073f3e2f2478953a57b3a52ab0
-algorithm     c775cb3c1f9b275e5b89bd4d8bc5c2d883decb84cd9af4ce34c9e6b8fa5cf76d
+release file  a0b55ebc3b6f7bb382ec429c19c9c50a65ca30d01fc54faaf451ec643bcdc6c1
+algorithm     8a5f90054d040866c2d7226ea726ea48b77f899545fddb875813c00b512f7999
 db.json       89e9166a635090c044669978cc47568d73595e044e403542b7ceb9a6f3f2479a
 
-OK: rebuild is byte-identical to ../st131finder-v1.3.0.html
+OK: rebuild is byte-identical to ../st131finder-v1.4.0.html
 ```
 
 Python 3.9 or later; no third-party packages. See `src/README.md` for how the
 build is made deterministic and why `db.json` is shipped directly rather than
 re-downloaded.
+
+Twenty checks covering the v1.4.0 corrections and the clade decision pathway:
+
+```bash
+node tests/verify_corrections.mjs
+```
+
+The same suite can be pointed at an earlier release, where nine of them fail.
 
 ## Requirements
 
@@ -165,7 +190,7 @@ clade call is never inferred from *fimH* and vice versa.
 
 ## Limitations
 
-- Clade B is reported as B0 or B1 only when the *plsB* or *nupC* amplicon is recovered; a *plsB*-negative assembly with no *nupC* band is reported as clade B with the subclade undetermined. Ben Zakour et al. resolved clade B proper into five subclades (B1–B5); the assay separates B0 from the rest but cannot resolve B1 from B2–B5, and the B1 label follows Johnson et al.
+- Clade B is reported as B1 only when the *plsB* amplicon is recovered. B0 is not reported: it would rest on a negative *plsB* result, and recovery of *nupC* at a different locus does not show that the *plsB* target region is present in a draft assembly. Ben Zakour et al. resolved clade B proper into five subclades (B1-B5); the assay cannot resolve B1 from B2-B5, and the B1 label follows Johnson et al.
 - An isolate is accepted as ST131 on either the region 19 amplicon or an exact seven-locus MLST profile, so a fragmented region 19 locus no longer costs the clade call.
 - In draft assemblies an amplicon that straddles a contig boundary is scored negative. When M27PP1 is negative but the *aer* SNP assay is positive, the isolate is still called C1-M27 and a warning explains why.
 - The Price et al. label is derived from the clade assignment, not from the *ybbW* marker. A clade C2 isolate is reported as H30Rx even when the *ybbW* SNP is absent, and the result records that absence; 2 of 42 C2 genomes in the validation collection lacked the marker.

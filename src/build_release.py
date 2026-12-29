@@ -33,12 +33,13 @@ import hashlib
 import pathlib
 import sys
 
-VERSION = "1.3.0"
-BUILT = "2026-08-28"
+VERSION = "1.4.0"
+BUILT = "2026-12-29"
 
 HERE = pathlib.Path(__file__).resolve().parent
 APP = HERE / "app.html"
 DB = HERE / "db.json"
+DBGZ = HERE / "db.json.gz"
 
 MARKER = "/* ============================ assay definitions ============================ */"
 DBZ_OPEN = '<script id="dbz" type="application/octet-stream">'
@@ -49,7 +50,22 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def compress_db(db_bytes: bytes) -> bytes:
-    """gzip with every source of nondeterminism pinned."""
+    """Return the exact gzip stream that is embedded in the release.
+
+    Pinning the gzip modification timestamp and OS byte is not by itself enough
+    for a build to be reproducible across machines: zlib and zlib-ng emit
+    different (equally valid) deflate streams for the same input, so a rebuild
+    on a host whose Python links a different zlib produces a different file.
+    The compressed blob is therefore committed as db.json.gz and embedded
+    verbatim; db.json is kept beside it so the reference data can be read, and
+    the two are checked against each other at build time. Only if the blob is
+    absent is it generated, with every other source of nondeterminism pinned.
+    """
+    if DBGZ.exists():
+        blob = DBGZ.read_bytes()
+        if gzip.decompress(blob) != db_bytes:
+            raise SystemExit("db.json.gz does not decompress to db.json")
+        return blob
     out = bytearray(gzip.compress(db_bytes, compresslevel=9, mtime=0))
     out[9] = 0xFF  # OS byte: "unknown" rather than the build host's OS
     return bytes(out)
